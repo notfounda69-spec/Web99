@@ -236,7 +236,7 @@ function admin(route, p, ip) {
     if (!ADMIN_PASSWORD) return [503, { error: "ADMIN_PASSWORD সেট করা হয়নি।" }];
     if (!throttle("adm:" + ip, 6, 15 * 60 * 1000)) return [429, { error: "অনেকবার চেষ্টা। পরে আবার করুন।" }];
     const a = Buffer.from(String(p.password || "")), b = Buffer.from(ADMIN_PASSWORD);
-    const ok = String(p.username || "").toLowerCase() === ADMIN_USER && a.length === b.length && crypto.timingSafeEqual(a, b);
+    const uname = String(p.username || "").trim().toLowerCase(); const ok = (uname === ADMIN_USER || uname === (process.env.ADMIN_EMAIL || "ariyan@aruxmlhub.com").toLowerCase()) && a.length === b.length && crypto.timingSafeEqual(a, b);
     return ok ? [200, { token: sign({ a: ADMIN_USER, e: Date.now() + 12 * 3600e3 }), name: "Ariyan" }] : [401, { error: "ইউজারনেম বা পাসওয়ার্ড ভুল" }];
   }
   switch (route) {
