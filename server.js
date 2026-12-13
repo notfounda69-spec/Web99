@@ -30,10 +30,12 @@ CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TE
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 `);
 
-for (const q of ["ALTER TABLE products ADD COLUMN file TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN fname TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''", "ALTER TABLE orders ADD COLUMN product_id INTEGER DEFAULT 0"]) { try { db.exec(q); } catch {} }
+for (const q of ["ALTER TABLE products ADD COLUMN file TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN fname TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''", "ALTER TABLE orders ADD COLUMN product_id INTEGER DEFAULT 0", "ALTER TABLE products ADD COLUMN cat TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN cover TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN featured INTEGER DEFAULT 0"]) { try { db.exec(q); } catch {} }
 const FILES_DIR = path.join(DATA_DIR, "files"); fs.mkdirSync(FILES_DIR, { recursive: true });
+const COVERS_DIR = path.join(DATA_DIR, "covers"); fs.mkdirSync(COVERS_DIR, { recursive: true });
+const AVATARS_DIR = path.join(DATA_DIR, "avatars"); fs.mkdirSync(AVATARS_DIR, { recursive: true });
 
-const DEFAULTS = { bkashNum: "01327416157", nagadNum: "01327416157", regMode: "NO OTP", referStatus: "YES", referAmount: "10" };
+const DEFAULTS = { bkashNum: "01327416157", nagadNum: "01327416157", regMode: "NO OTP", referStatus: "YES", referAmount: "10", tgUrl: "https://t.me/zoom_2_0_1", notice: "" };
 const getSetting = (k) => { const r = db.prepare("SELECT v FROM settings WHERE k=?").get(k); return r ? r.v : DEFAULTS[k]; };
 const setSetting = (k, v) => db.prepare("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(k, String(v));
 if (!db.prepare("SELECT v FROM settings WHERE k='_secret'").get()) setSetting("_secret", crypto.randomBytes(32).toString("hex"));
@@ -69,6 +71,7 @@ function userView(u) {
     photo: u.photo || "", joinedDate: (u.joined || "").slice(0, 10),
     bkashNum: getSetting("bkashNum"), nagadNum: getSetting("nagadNum"), regMode: getSetting("regMode"),
     referStatus: getSetting("referStatus"), referAmount: getSetting("referAmount"),
+    tgUrl: getSetting("tgUrl"), notice: getSetting("notice"),
   };
 }
 function authUser(p) {
@@ -98,9 +101,13 @@ function api(p, ip) {
   const action = p.action;
   switch (action) {
     case "getSystemSettings":
-      return { bkashNum: getSetting("bkashNum"), nagadNum: getSetting("nagadNum"), regMode: getSetting("regMode"), referStatus: getSetting("referStatus"), referAmount: getSetting("referAmount") };
+      return { bkashNum: getSetting("bkashNum"), nagadNum: getSetting("nagadNum"), regMode: getSetting("regMode"), referStatus: getSetting("referStatus"), referAmount: getSetting("referAmount"), tgUrl: getSetting("tgUrl"), notice: getSetting("notice") };
     case "getProducts":
-      return db.prepare("SELECT id,title,price,descr,created FROM products WHERE file<>'' OR url<>'' ORDER BY id DESC").all();
+      return db.prepare("SELECT id,title,price,descr,created,cat,cover,fname,featured,(SELECT COUNT(*) FROM orders o WHERE o.product_id=products.id) sales FROM products WHERE file<>'' OR url<>'' ORDER BY featured DESC, id DESC").all();
+    case "getPublicStats": {
+      const c = (q) => db.prepare(q).get().c;
+      return { users: c("SELECT COUNT(*) c FROM users"), files: c("SELECT COUNT(*) c FROM products WHERE file<>'' OR url<>''"), sales: c("SELECT COUNT(*) c FROM orders") };
+    }
     case "sendOTP": case "verifyOTP":
       return { result: "error", msg: "OTP সিস্টেম বন্ধ আছে।" };
     case "register": {
@@ -136,7 +143,9 @@ function api(p, ip) {
       return { result: "success" };
     case "getUser": return userView(u);
     case "getOrders":
-      return db.prepare("SELECT pid,status,trxid,date,url FROM orders WHERE email=? ORDER BY id DESC").all(u.email);
+      return db.prepare("SELECT o.pid,o.status,o.trxid,o.date,o.url,p.title,p.cat,p.cover FROM orders o LEFT JOIN products p ON p.id=o.product_id WHERE o.email=? ORDER BY o.id DESC").all(u.email);
+    case "getDeposits":
+      return db.prepare("SELECT trxid,amount,status,date FROM deposits WHERE email=? ORDER BY id DESC LIMIT 100").all(u.email);
     case "getHistory":
       return db.prepare("SELECT type,amt,ref,date,status FROM history WHERE email=? ORDER BY id DESC LIMIT 200").all(u.email);
     case "getWithdrawals":
@@ -234,7 +243,7 @@ function admin(route, p, ip) {
     case "stats": {
       const c = (q) => db.prepare(q).get().c;
       return [200, {
-        users: c("SELECT COUNT(*) c FROM users"), balance: db.prepare("SELECT COALESCE(SUM(balance),0) s FROM users").get().s,
+        users: c("SELECT COUNT(*) c FROM users"), balance: db.prepare("SELECT COALESCE(SUM(balance),0) s FROM users WHERE balance < 999000").get().s,
         pendingDeposits: c("SELECT COUNT(*) c FROM deposits WHERE status='Pending'"), pendingWithdrawals: c("SELECT COUNT(*) c FROM withdrawals WHERE status='Pending'"),
         orders: c("SELECT COUNT(*) c FROM orders"), messages: c("SELECT COUNT(*) c FROM messages"), products: c("SELECT COUNT(*) c FROM products"),
       }];
@@ -285,11 +294,12 @@ function admin(route, p, ip) {
       }
       return [200, { ok: true }];
     }
-    case "products": return [200, db.prepare("SELECT id,title,price,url,fname,descr,created FROM products ORDER BY id DESC").all()];
+    case "products": return [200, db.prepare("SELECT id,title,price,url,fname,descr,created,cat,cover,featured,(SELECT COUNT(*) FROM orders o WHERE o.product_id=products.id) sales FROM products ORDER BY id DESC").all()];
     case "productSave": {
       if (!p.title) return [400, { error: "title" }];
-      if (p.id) db.prepare("UPDATE products SET title=?,price=?,url=?,descr=? WHERE id=?").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", p.id);
-      else db.prepare("INSERT INTO products(title,price,url,descr,created) VALUES(?,?,?,?,?)").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", now());
+      const cat = String(p.cat || "").slice(0, 40), cover = path.basename(String(p.cover || "")), feat = p.featured ? 1 : 0;
+      if (p.id) db.prepare("UPDATE products SET title=?,price=?,url=?,descr=?,cat=?,cover=?,featured=? WHERE id=?").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", cat, cover, feat, p.id);
+      else db.prepare("INSERT INTO products(title,price,url,descr,cat,cover,featured,created) VALUES(?,?,?,?,?,?,?,?)").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", cat, cover, feat, now());
       return [200, { ok: true }];
     }
     case "productDelete": {
@@ -318,7 +328,7 @@ function admin(route, p, ip) {
     case "logins": return [200, db.prepare("SELECT * FROM logins ORDER BY id DESC LIMIT 200").all()];
     case "getSettings": return [200, Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, getSetting(k)]))];
     case "saveSettings":
-      for (const k of Object.keys(DEFAULTS)) if (p[k] !== undefined) setSetting(k, String(p[k]).slice(0, 40));
+      for (const k of Object.keys(DEFAULTS)) if (p[k] !== undefined) setSetting(k, String(p[k]).slice(0, k === "notice" ? 300 : 80));
       return [200, { ok: true }];
   }
   return [404, { error: "not found" }];
@@ -335,7 +345,7 @@ try {
   } else if (aUser && aUser.balance < 999999) db.prepare("UPDATE users SET balance=999999 WHERE uid=?").run(aUser.uid);
 } catch (e) { console.error("admin wallet seed failed", e.message); }
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json", ".ico": "image/x-icon" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".json": "application/json", ".ico": "image/x-icon" };
 const STATIC = new Set(["index.html", "admin.html"]);
 function readBody(req) {
   return new Promise((res, rej) => {
@@ -352,20 +362,51 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/admin/upload" && req.method === "POST") {
       if (!adminAuthed(req)) return send(res, 401, { error: "unauthorized" });
       const title = (url.searchParams.get("title") || "").trim().slice(0, 150), price = num(url.searchParams.get("price")) || 0;
-      const descr = (url.searchParams.get("descr") || "").slice(0, 500);
+      const descr = (url.searchParams.get("descr") || "").slice(0, 1000);
+      const cat = (url.searchParams.get("cat") || "").slice(0, 40), cover = path.basename(url.searchParams.get("cover") || ""), feat = url.searchParams.get("featured") === "1" ? 1 : 0;
+      const replaceId = parseInt(url.searchParams.get("id") || "0", 10) || 0;
       const fname = path.basename(decodeURIComponent(req.headers["x-filename"] || "file.xml")).replace(/[^\w.\- ]/g, "_").slice(0, 100);
-      if (!title) return send(res, 400, { error: "title দিন" });
+      if (!title && !replaceId) return send(res, 400, { error: "title দিন" });
       const stored = crypto.randomBytes(12).toString("hex") + "-" + fname;
       const out = fs.createWriteStream(path.join(FILES_DIR, stored)); let size = 0, bad = false;
       req.on("data", (c) => { size += c.length; if (size > 50e6 && !bad) { bad = true; out.destroy(); req.destroy(); } });
       req.pipe(out);
       out.on("finish", () => {
         if (bad || !size) { fs.rm(path.join(FILES_DIR, stored), () => {}); return send(res, 400, { error: "ফাইল খালি বা ৫০MB-এর বেশি" }); }
-        db.prepare("INSERT INTO products(title,price,url,descr,file,fname,created) VALUES(?,?,?,?,?,?,?)").run(title, price, "", descr, stored, fname, now());
+        if (replaceId) {
+          const old = db.prepare("SELECT file FROM products WHERE id=?").get(replaceId);
+          if (old && old.file) fs.rm(path.join(FILES_DIR, path.basename(old.file)), () => {});
+          db.prepare("UPDATE products SET file=?,fname=? WHERE id=?").run(stored, fname, replaceId);
+        } else db.prepare("INSERT INTO products(title,price,url,descr,file,fname,cat,cover,featured,created) VALUES(?,?,?,?,?,?,?,?,?,?)").run(title, price, "", descr, stored, fname, cat, cover, feat, now());
         send(res, 200, { ok: true });
       });
       out.on("error", () => send(res, 500, { error: "save failed" }));
       return;
+    }
+    const imgUpload = (dir, maxB, done) => {
+      const ct = String(req.headers["content-type"] || ""); const ex = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" }[ct];
+      if (!ex) return send(res, 400, { error: "শুধু PNG/JPG/WEBP ছবি" });
+      const name = crypto.randomBytes(10).toString("hex") + ex; const out = fs.createWriteStream(path.join(dir, name)); let size = 0, bad = false;
+      req.on("data", (c) => { size += c.length; if (size > maxB && !bad) { bad = true; out.destroy(); req.destroy(); } });
+      req.pipe(out);
+      out.on("finish", () => { if (bad || !size) { fs.rm(path.join(dir, name), () => {}); return send(res, 400, { error: "ছবি খালি বা বেশি বড়" }); } done(name); });
+      out.on("error", () => send(res, 500, { error: "save failed" }));
+    };
+    if (url.pathname === "/admin/cover" && req.method === "POST") {
+      if (!adminAuthed(req)) return send(res, 401, { error: "unauthorized" });
+      return imgUpload(COVERS_DIR, 4e6, (name) => send(res, 200, { name }));
+    }
+    if (url.pathname === "/avatar" && req.method === "POST") {
+      const u = authUser({ login_pass: (req.headers.authorization || "").replace(/^Bearer /, "") });
+      if (!u) return send(res, 401, { error: "auth" });
+      return imgUpload(AVATARS_DIR, 1.5e6, (name) => { db.prepare("UPDATE users SET photo=? WHERE uid=?").run("/avatar/" + name, u.uid); send(res, 200, { url: "/avatar/" + name }); });
+    }
+    const mImg = /^\/(cover|avatar)\/([\w.-]+)$/.exec(url.pathname);
+    if (mImg && req.method === "GET") {
+      const fp = path.join(mImg[1] === "cover" ? COVERS_DIR : AVATARS_DIR, path.basename(mImg[2]));
+      if (!fs.existsSync(fp)) { res.writeHead(404); return res.end("Not found"); }
+      res.writeHead(200, { "Content-Type": MIME[path.extname(fp)] || "image/jpeg", "Cache-Control": "public, max-age=86400" });
+      return fs.createReadStream(fp).pipe(res);
     }
     if (url.pathname.startsWith("/download/")) {
       const t = unsign(decodeURIComponent(url.pathname.slice(10)));
@@ -385,7 +426,7 @@ http.createServer(async (req, res) => {
     const rel = url.pathname === "/" ? "index.html" : url.pathname === "/admin" ? "admin.html" : decodeURIComponent(url.pathname.slice(1));
     const file = path.join(ROOT, rel);
     const ok = (STATIC.has(rel) || /^(css|js|img)\//.test(rel)) && file.startsWith(ROOT + path.sep);
-    if (!ok && req.method === "GET" && !/^\/(api|admin|download|css|js|img)\b/.test(url.pathname)) { res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" }); return fs.createReadStream(path.join(ROOT, "index.html")).pipe(res); }
+    if (!ok && req.method === "GET" && !/^\/(api|admin|download|css|js|img|cover|avatar)\b/.test(url.pathname)) { res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" }); return fs.createReadStream(path.join(ROOT, "index.html")).pipe(res); }
     if (!ok || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": STATIC.has(rel) ? "no-cache" : "public, max-age=3600" });
     fs.createReadStream(file).pipe(res);
