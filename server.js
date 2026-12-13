@@ -35,7 +35,7 @@ const FILES_DIR = path.join(DATA_DIR, "files"); fs.mkdirSync(FILES_DIR, { recurs
 const COVERS_DIR = path.join(DATA_DIR, "covers"); fs.mkdirSync(COVERS_DIR, { recursive: true });
 const AVATARS_DIR = path.join(DATA_DIR, "avatars"); fs.mkdirSync(AVATARS_DIR, { recursive: true });
 
-const DEFAULTS = { bkashNum: "01327416157", nagadNum: "01327416157", regMode: "NO OTP", referStatus: "YES", referAmount: "10", tgUrl: "https://t.me/zoom_2_0_1", notice: "" };
+const DEFAULTS = { bkashNum: "01327416157", nagadNum: "01327416157", regMode: "NO OTP", referStatus: "YES", referAmount: "10", tgUrl: "https://t.me/zoom_2_0_1", notice: "", statsUsers: "50000", statsDeliveries: "12000" };
 const getSetting = (k) => { const r = db.prepare("SELECT v FROM settings WHERE k=?").get(k); return r ? r.v : DEFAULTS[k]; };
 const setSetting = (k, v) => db.prepare("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(k, String(v));
 if (!db.prepare("SELECT v FROM settings WHERE k='_secret'").get()) setSetting("_secret", crypto.randomBytes(32).toString("hex"));
@@ -106,7 +106,7 @@ function api(p, ip) {
       return db.prepare("SELECT id,title,price,descr,created,cat,cover,fname,featured,(SELECT COUNT(*) FROM orders o WHERE o.product_id=products.id) sales FROM products WHERE file<>'' OR url<>'' ORDER BY featured DESC, id DESC").all();
     case "getPublicStats": {
       const c = (q) => db.prepare(q).get().c;
-      return { users: c("SELECT COUNT(*) c FROM users"), files: c("SELECT COUNT(*) c FROM products WHERE file<>'' OR url<>''"), sales: c("SELECT COUNT(*) c FROM orders") };
+      return { users: c("SELECT COUNT(*) c FROM users") + (parseInt(getSetting("statsUsers"), 10) || 0), files: c("SELECT COUNT(*) c FROM products WHERE file<>'' OR url<>''"), sales: c("SELECT COUNT(*) c FROM orders") + (parseInt(getSetting("statsDeliveries"), 10) || 0) };
     }
     case "sendOTP": case "verifyOTP":
       return { result: "error", msg: "OTP সিস্টেম বন্ধ আছে।" };
