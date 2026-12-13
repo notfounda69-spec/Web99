@@ -7,7 +7,7 @@ const { DatabaseSync } = require("node:sqlite");
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
-const ADMIN_USER = "ariyan";
+const ADMIN_USER = (process.env.ADMIN_USER || "ariyan9x").toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 const ROOT = __dirname;
 
