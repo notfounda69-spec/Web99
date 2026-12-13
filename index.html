@@ -794,101 +794,51 @@ body:not(.item-view):not(.post-view) .entry-content {
 </style>
 
 <script>
-let seraeditTimer = null;
-const seraeditInput = document.getElementById("seraeditSearchInput");
-const seraeditClearBtn = document.getElementById("seraeditClearBtn");
-
+var seraeditTimer = null;
+var seraeditInput = document.getElementById("seraeditSearchInput");
+var seraeditClearBtn = document.getElementById("seraeditClearBtn");
+function seraeditEsc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function seraeditFillTag(val) {
   seraeditInput.value = val;
   seraeditClearBtn.style.display = "flex";
-  seraeditDoSearch(true, val); 
+  seraeditDoSearch(true, val);
 }
-
 seraeditInput.addEventListener("keyup", function() {
-  const q = seraeditInput.value.trim();
+  var q = seraeditInput.value.trim();
   seraeditClearBtn.style.display = q.length > 0 ? "flex" : "none";
-  if (q.length < 2) {
-      if(q.length === 0) seraeditClearSearch();
-      return;
-  }
+  if (q.length < 2) { if (q.length === 0) seraeditClearSearch(); return; }
   clearTimeout(seraeditTimer);
-  seraeditTimer = setTimeout(function() {
-    seraeditDoSearch(false); 
-  }, 600);
+  seraeditTimer = setTimeout(function() { seraeditDoSearch(false); }, 400);
 });
-
 function seraeditDoSearch(isTag, tagValue) {
-  var url = "";
-  var maxResults = 150; 
-
+  var q = (isTag && tagValue ? tagValue : seraeditInput.value).trim().toLowerCase();
   var status = document.getElementById("seraeditStatus");
   var resBox = document.getElementById("seraeditResults");
-
+  if (q.length < 2) { status.style.display = "none"; resBox.innerHTML = ""; return; }
   status.style.display = "block";
-  status.innerHTML = `<i class="fas fa-spinner fa-spin"> <span>ড&#2494;ট&#2494;ব&#2503;স অন&#2497;সন&#2509;ধ&#2494;ন কর&#2494; হচ&#2509;ছ&#2503;...`;
-  resBox.innerHTML = `
-    <div class="seraedit-skeleton"></script></div>
-    <div class="seraedit-skeleton"></div>
-    <div class="seraedit-skeleton"></div>
-  `;
-
-  if (isTag &amp;&amp; tagValue) {
-    url = "/feeds/posts/default/-/" + encodeURIComponent(tagValue) + "?alt=json-in-script&amp;max-results=" + maxResults + "&amp;callback=seraeditShowResults";
-  } else {
-    var q = seraeditInput.value.trim();
-    if (q.length &lt; 2) {
-      status.style.display = "none";
-      resBox.innerHTML = "";
-      return;
-    }
-    url = "/feeds/posts/default?alt=json-in-script&amp;max-results=" + maxResults + "&amp;q=" + encodeURIComponent(q) + "&amp;callback=seraeditShowResults";
-  }
-
-  var s = document.createElement('script');
-  s.src = url;
-  document.body.appendChild(s);
+  status.textContent = "খোঁজা হচ্ছে...";
+  fetch('/api', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'getProducts' }) })
+    .then(function(r){ return r.json(); })
+    .then(function(list) {
+      var found = (Array.isArray(list) ? list : []).filter(function(p){ return String(p.title).toLowerCase().indexOf(q) !== -1; });
+      resBox.classList.add("seraedit-active-results");
+      if (!found.length) { status.textContent = "দুঃখিত! কোনো ফাইল পাওয়া যায়নি।"; resBox.innerHTML = ""; return; }
+      status.textContent = "সর্বমোট " + found.length + "টি ফাইল পাওয়া গেছে";
+      resBox.innerHTML = found.map(function(p){
+        return '<div class="seraedit-card-info" style="padding:10px"><div class="seraedit-card-title">' + seraeditEsc(p.title) + ' — ৳' + seraeditEsc(p.price) + '</div></div>';
+      }).join('');
+    })
+    .catch(function(){ status.textContent = "সার্চ করতে সমস্যা হয়েছে।"; });
 }
-
-function seraeditShowResults(data) {
-  var status = document.getElementById("seraeditStatus");
-  var resBox = document.getElementById("seraeditResults");
-  
-  status.innerHTML = `<i class="fas fa-check-circle"></i> <span>সর্বমোট ${data.feed.entry ? data.feed.entry.length : 0}টি ফাইল সফলভাবে পাওয়া গেছে</span>`;
-  resBox.innerHTML = "";
-  resBox.classList.add("seraedit-active-results"); // রেজাল্ট শো করলেই কেবল মার্জিন ট্রিগার হবে
-
-  if (!data.feed.entry) {
-    resBox.innerHTML = "<div style="grid-column:1/-1;text-align:center;padding:40px 20px;color:#94a3b8;font-weight:700;"><i class="fas fa-ban" style="font-size:32px;color:#ef4444;margin-bottom:12px;display:block;"></i> দুঃখিত! কোনো পোস্ট পাওয়া যায়নি।</div>";
-    return;
-  }
-
-  data.feed.entry.forEach(function(post) {
-    var title = post.title.$t;
-    var link = post.link.find(l =&gt; l.rel == "alternate").href;
-    var img = "https://via.placeholder.com/400x250?text=No+Image";
-    if (post.media$thumbnail) { img = post.media$thumbnail.url.replace(/s72-c/, "s500"); }
-    
-    resBox.innerHTML += `
-      <a class="seraedit-card" href="%24%7Blink%7D">
-        <div class="seraedit-card-media">
-          <img src="img/_img_" alt="${title}">
-        </div>
-        <div class="seraedit-card-info">
-          <div class="seraedit-card-title">${title}</div>
-        </div>
-      </a>`;
-  });
-}
-
 function seraeditClearSearch() {
   seraeditInput.value = "";
   document.getElementById("seraeditStatus").style.display = "none";
   var resBox = document.getElementById("seraeditResults");
   resBox.innerHTML = "";
-  resBox.classList.remove("seraedit-active-results"); // ক্লিয়ার করলে মার্জিন রিমুভ হবে
+  resBox.classList.remove("seraedit-active-results");
   seraeditClearBtn.style.display = "none";
 }
-
+</script>
 <!-- ===== Aru XML Hub Brand Edition: Premium Minimalist Search End ===== --></div>
 </div>
 <div class="widget HTML position-relative mb-4" data-version="2" id="HTML1">
@@ -2945,8 +2895,8 @@ function seraeditClearSearch() {
 
 <script>
 // ===== CONFIG =====
-var ARU9X_API    = "https://script.google.com/macros/s/AKfycbwghOaBH8n2Z2dh_M_8h_-DysVV_dGyC7e-YTHikYsm9k00XOvSZqgqcQmpiXKakFTa/exec";
-var ARU9X_SECRET = "SB71EdTt1_yDX7A1xQ_67WdX_fUyX_1671";
+var ARU9X_API    = "/api";
+var ARU9X_SECRET = "";
 var ARU9X_BLOG_URL   = window.location.origin;
 var ARU9X_BKASH_NUM  = "01327416157";
 var ARU9X_NAGAD_NUM  = "01327416157";
@@ -2958,7 +2908,7 @@ var aru9xRegData = null;
 var aru9xSelectedMethod = "bkash";
 var aru9xWdMethod = "bkash";
 var aru9xGlobalHistoryList = [];
-var aru9xGlobalWithdrawals = []; // &#9989; Live withdraw status
+var aru9xGlobalWithdrawals = []; // ✅ Live withdraw status
 var aru9xCurrentHistoryFilter = "All";
 var aru9xUserIP = "Unknown IP";
 var aru9xTimers = {};
@@ -2989,7 +2939,7 @@ function aru9xStartTimer(duration, displayId, btnId, timerKey) {
   clearInterval(aru9xTimers[timerKey]);
   var timer = duration;
   aru9xTimers[timerKey] = setInterval(function() {
-    if (display) display.textContent = timer + " স&#2503;ক&#2503;ন&#2509;ড পর প&#2494;ঠ&#2494;ন";
+    if (display) display.textContent = timer + " সেকেন্ড পর পাঠান";
     if (--timer < 0) {
       clearInterval(aru9xTimers[timerKey]);
       if (display) display.style.display = 'none';
@@ -3009,7 +2959,7 @@ function aru9xTogglePassView(inputId, element) {
 function aru9xCopyText(text, successMsg) {
   navigator.clipboard.writeText(text)
     .then(function() { aru9xToast(successMsg); })
-    .catch(function() { aru9xToast('&#9888;&#65039; কপ&#2495; কর&#2494; য&#2494;য&#2492;ন&#2495;&#2404;'); });
+    .catch(function() { aru9xToast('⚠️ কপি করা যায়নি।'); });
 }
 
 function aru9xToggleSection(type) {
@@ -3034,7 +2984,7 @@ function aru9xToggleSection(type) {
 }
 
 // ===== INIT =====
-// &#9989; Blogger compatible init &#8212; DOMContentLoaded ক&#2494;জ ন&#2494; করল&#2503; fallback
+// ✅ Blogger compatible init — DOMContentLoaded কাজ না করলে fallback
 function aru9xInit() {
   var saved = localStorage.getItem('aru9x_user');
   if (saved) { try { aru9xUser = JSON.parse(saved); } catch(e) { localStorage.removeItem('aru9x_user'); } }
@@ -3046,7 +2996,7 @@ function aru9xInit() {
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', aru9xInit);
 } else {
-  // প&#2503;জ আগ&#2503;ই ল&#2507;ড হয&#2492;&#2503; গ&#2503;ছ&#2503; (Blogger এর ক&#2509;ষ&#2503;ত&#2509;র&#2503; এট&#2495; হয&#2492;)
+  // পেজ আগেই লোড হয়ে গেছে (Blogger এর ক্ষেত্রে এটি হয়)
   aru9xInit();
 }
 
@@ -3072,10 +3022,10 @@ function aru9xApplyRegModeUI() {
   var regBtn = document.getElementById('aru9x-reg-submit-btn');
   if (!regBtn) return;
   if (mode.toUpperCase().trim() === "NO OTP") {
-    regBtn.innerHTML = "&#9989; র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন কর&#2497;ন";
+    regBtn.innerHTML = "✅ রেজিস্ট্রেশন করুন";
     regBtn.setAttribute('onclick', 'aru9xDoRegisterNoOTP()');
   } else {
-    regBtn.innerHTML = "📩 OTP ক&#2507;ড প&#2494;ঠ&#2494;ন";
+    regBtn.innerHTML = "📩 OTP কোড পাঠান";
     regBtn.setAttribute('onclick', 'aru9xDoRegister()');
   }
 }
@@ -3092,7 +3042,7 @@ function aru9xApplyReferAmountUI() {
   if (txtContainer) {
     txtContainer.innerHTML =
       '<i class="fas fa-user-friends" style="color:var(--primary);margin-right:8px;">' +
-      'প&#2509;রত&#2495;ট&#2495; বন&#2509;ধ&#2497;দ&#2503;র আমন&#2509;ত&#2509;রণ কর&#2503; <strong style="color:#ffd700;font-size:15px;font-weight:700;display:inline-block;margin:0 4px;">&#2547;' + amt + ' ব&#2507;ন&#2494;স আর&#2509;ন&#2495;&#2434; কর&#2497;ন&#2404;';
+      'প্রতিটি বন্ধুদের আমন্ত্রণ করে <strong style="color:#ffd700;font-size:15px;font-weight:700;display:inline-block;margin:0 4px;">৳' + amt + ' বোনাস আর্নিং করুন।';
   }
 }
 
@@ -3161,17 +3111,16 @@ function showMsg(id, msg, type) {
 function aru9xDoLogin() {
   var email = document.getElementById('login-email').value.trim();
   var pass  = document.getElementById('login-pass').value.trim();
-  if (!email || !pass) { showMsg('aru9x-login-msg', '&#9888;&#65039; Email এব&#2434; প&#2494;সওয&#2492;&#2494;র&#2509;ড দ&#2495;ন', 'error'); return; }
-  showMsg('aru9x-login-msg', '&#9203; লগইন হচ&#2509;ছ&#2503;...', 'success');
+  if (!email || !pass) { showMsg('aru9x-login-msg', '⚠️ Email এবং পাসওয়ার্ড দিন', 'error'); return; }
+  showMsg('aru9x-login-msg', '⏳ লগইন হচ্ছে...', 'success');
 
-  sbFetch('getUser', { email: email.toLowerCase().trim() })
+  sbPost({ action:'login', email: email.toLowerCase().trim(), password: pass })
     .then(function(d) {
-      if (d.result === 'banned') { showMsg('aru9x-login-msg', '🚫 ' + (d.msg || 'আপন&#2494;র অ&#2509;য&#2494;ক&#2494;উন&#2509;ট ন&#2495;ষ&#2495;দ&#2509;ধ'), 'error'); return; }
-      if (d.error || !d.uid)    { showMsg('aru9x-login-msg', '&#10060; Email ব&#2494; প&#2494;সওয&#2492;&#2494;র&#2509;ড ভ&#2497;ল', 'error'); return; }
-      if (d.pass.toString() !== pass.toString()) { showMsg('aru9x-login-msg', '&#10060; প&#2494;সওয&#2492;&#2494;র&#2509;ড ভ&#2497;ল হয&#2492;&#2503;ছ&#2503;', 'error'); return; }
+      if (d.result === 'banned') { showMsg('aru9x-login-msg', '🚫 ' + (d.msg || 'আপনার অ্যাকাউন্ট নিষিদ্ধ'), 'error'); return; }
+      if (d.error || !d.uid)    { showMsg('aru9x-login-msg', '❌ Email বা পাসওয়ার্ড ভুল', 'error'); return; }
 
-      window.ARU9X_BKASH_NUM    = "01327416157";
-      window.ARU9X_NAGAD_NUM    = "01327416157";
+      window.ARU9X_BKASH_NUM    = d.bkashNum || "01327416157";
+      window.ARU9X_NAGAD_NUM    = d.nagadNum || "01327416157";
       window.ARU9X_REG_MODE     = d.regMode     || "OTP";
       window.ARU9X_REFER_STATUS = d.referStatus || "YES";
       window.ARU9X_REFER_AMOUNT = d.referAmount || "10";
@@ -3179,16 +3128,16 @@ function aru9xDoLogin() {
       ARU9X_NAGAD_NUM = window.ARU9X_NAGAD_NUM;
       aru9xApplyRegModeUI(); aru9xApplyReferStatusUI(); aru9xApplyReferAmountUI();
 
-      aru9xUser = d;
+      aru9xUser = d; aru9xUser.pass = d.token; delete aru9xUser.token;
       localStorage.setItem('aru9x_user', JSON.stringify(d));
       sbPost({ action:'loginLog', secret:ARU9X_SECRET, uid:d.uid, email:d.email, ip:aru9xUserIP, device:aru9xGetFriendlyDevice(), ts:Date.now() }).catch(function(){});
       aru9xCloseAuth();
-      aru9xToast('&#9989; লগইন সফল হয&#2492;&#2503;ছ&#2503;!');
+      aru9xToast('✅ লগইন সফল হয়েছে!');
       setTimeout(function() { aru9xOpenSidebar(); }, 400);
     })
     .catch(function(err) {
       console.error('Login error:', err);
-      showMsg('aru9x-login-msg', '&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404; আব&#2494;র চ&#2503;ষ&#2509;ট&#2494; কর&#2497;ন&#2404;', 'error');
+      showMsg('aru9x-login-msg', '⚠️ সংযোগ সমস্যা। আবার চেষ্টা করুন।', 'error');
     });
 }
 
@@ -3203,30 +3152,30 @@ function aru9xDoRegister() {
   var pass  = document.getElementById('reg-pass').value.trim();
   var cpass = document.getElementById('reg-confirm-pass').value.trim();
 
-  if (!name||!email||!phone||!wa||!dist||!thana||!pass||!cpass) { showMsg('aru9x-reg-msg','&#9888;&#65039; সব ফ&#2495;ল&#2509;ড প&#2498;রণ কর&#2497;ন!','error'); return; }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMsg('aru9x-reg-msg','&#10060; সঠ&#2495;ক Email দ&#2495;ন','error'); return; }
-  if (!/^01[3-9]\d{8}$/.test(phone)) { showMsg('aru9x-reg-msg','&#10060; ম&#2507;ব&#2494;ইল নম&#2509;বর ১১ ড&#2495;জ&#2495;ট হত&#2503; হব&#2503; (01XXXXXXXXX)','error'); return; }
-  if (pass.length < 6) { showMsg('aru9x-reg-msg','&#10060; প&#2494;সওয&#2492;&#2494;র&#2509;ড কমপক&#2509;ষ&#2503; ৬ অক&#2509;ষর হত&#2503; হব&#2503;','error'); return; }
-  if (pass !== cpass)  { showMsg('aru9x-reg-msg','&#10060; প&#2494;সওয&#2492;&#2494;র&#2509;ড দ&#2497;ট&#2495; ম&#2503;ল&#2503;ন&#2495;!','error'); return; }
+  if (!name||!email||!phone||!wa||!dist||!thana||!pass||!cpass) { showMsg('aru9x-reg-msg','⚠️ সব ফিল্ড পূরণ করুন!','error'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMsg('aru9x-reg-msg','❌ সঠিক Email দিন','error'); return; }
+  if (!/^01[3-9]\d{8}$/.test(phone)) { showMsg('aru9x-reg-msg','❌ মোবাইল নম্বর ১১ ডিজিট হতে হবে (01XXXXXXXXX)','error'); return; }
+  if (pass.length < 6) { showMsg('aru9x-reg-msg','❌ পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে','error'); return; }
+  if (pass !== cpass)  { showMsg('aru9x-reg-msg','❌ পাসওয়ার্ড দুটি মেলেনি!','error'); return; }
 
   var ref = new URLSearchParams(window.location.search).get('ref') || '';
   var uid = 'SB-' + Math.floor(100000 + Math.random() * 900000);
   aru9xRegData = { uid:uid, name:name, email:email.toLowerCase().trim(), password:pass, phone:phone, whatsapp:wa, district:dist, thana:thana, referrer:ref, birthday:"" };
 
-  showMsg('aru9x-reg-msg', '📧 ' + email + ' এ OTP প&#2494;ঠ&#2494;ন&#2507; হচ&#2509;ছ&#2503;...', 'success');
+  showMsg('aru9x-reg-msg', '📧 ' + email + ' এ OTP পাঠানো হচ্ছে...', 'success');
 
   sbPost({ action:'sendOTP', email:email.toLowerCase().trim(), phone:phone, whatsapp:wa, is_registration:true, secret:ARU9X_SECRET, ts:Date.now() })
     .then(function(d) {
       if (d.result === 'success') {
         document.getElementById('aru9x-register-form').style.display = 'none';
         document.getElementById('aru9x-otp-form').style.display = 'block';
-        showMsg('aru9x-otp-msg','&#9989; OTP প&#2494;ঠ&#2494;ন&#2507; হয&#2492;&#2503;ছ&#2503;: ' + email + '<br><small style="color:#aaa">Spam/Junk ফ&#2507;ল&#2509;ড&#2494;র চ&#2503;ক কর&#2497;ন&#2404;','success');
+        showMsg('aru9x-otp-msg','✅ OTP পাঠানো হয়েছে: ' + email + '<br><small style="color:#aaa">Spam/Junk ফোল্ডার চেক করুন।','success');
         aru9xStartTimer(60,'aru9x-reg-otp-timer','aru9x-reg-resend-btn','reg');
       } else {
-        showMsg('aru9x-reg-msg', d.msg || '&#10060; OTP প&#2494;ঠ&#2494;ত&#2503; ব&#2509;যর&#2509;থ&#2404;', 'error');
+        showMsg('aru9x-reg-msg', d.msg || '❌ OTP পাঠাতে ব্যর্থ।', 'error');
       }
     })
-    .catch(function(err) { console.log('OTP send err:', err); showMsg('aru9x-reg-msg','&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494; হয&#2492;&#2503;ছ&#2503;&#2404; আব&#2494;র চ&#2503;ষ&#2509;ট&#2494; কর&#2497;ন&#2404;','error'); });
+    .catch(function(err) { console.log('OTP send err:', err); showMsg('aru9x-reg-msg','⚠️ সংযোগ সমস্যা হয়েছে। আবার চেষ্টা করুন।','error'); });
 }
 
 // ===== REGISTER (No OTP Mode) =====
@@ -3240,58 +3189,58 @@ function aru9xDoRegisterNoOTP() {
   var pass  = document.getElementById('reg-pass').value.trim();
   var cpass = document.getElementById('reg-confirm-pass').value.trim();
 
-  if (!name||!email||!phone||!wa||!dist||!thana||!pass||!cpass) { showMsg('aru9x-reg-msg','&#9888;&#65039; সব ফ&#2495;ল&#2509;ড প&#2498;রণ কর&#2497;ন!','error'); return; }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMsg('aru9x-reg-msg','&#10060; সঠ&#2495;ক Email দ&#2495;ন','error'); return; }
-  if (!/^01[3-9]\d{8}$/.test(phone)) { showMsg('aru9x-reg-msg','&#10060; ম&#2507;ব&#2494;ইল নম&#2509;বর ১১ ড&#2495;জ&#2495;ট হত&#2503; হব&#2503;','error'); return; }
-  if (pass.length < 6) { showMsg('aru9x-reg-msg','&#10060; প&#2494;সওয&#2492;&#2494;র&#2509;ড কমপক&#2509;ষ&#2503; ৬ অক&#2509;ষর হত&#2503; হব&#2503;','error'); return; }
-  if (pass !== cpass)  { showMsg('aru9x-reg-msg','&#10060; প&#2494;সওয&#2492;&#2494;র&#2509;ড দ&#2497;ট&#2495; ম&#2503;ল&#2503;ন&#2495;!','error'); return; }
+  if (!name||!email||!phone||!wa||!dist||!thana||!pass||!cpass) { showMsg('aru9x-reg-msg','⚠️ সব ফিল্ড পূরণ করুন!','error'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMsg('aru9x-reg-msg','❌ সঠিক Email দিন','error'); return; }
+  if (!/^01[3-9]\d{8}$/.test(phone)) { showMsg('aru9x-reg-msg','❌ মোবাইল নম্বর ১১ ডিজিট হতে হবে','error'); return; }
+  if (pass.length < 6) { showMsg('aru9x-reg-msg','❌ পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে','error'); return; }
+  if (pass !== cpass)  { showMsg('aru9x-reg-msg','❌ পাসওয়ার্ড দুটি মেলেনি!','error'); return; }
 
   var ref = new URLSearchParams(window.location.search).get('ref') || '';
   var uid = 'SB-' + Math.floor(100000 + Math.random() * 900000);
-  showMsg('aru9x-reg-msg','&#9203; র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন হচ&#2509;ছ&#2503;...','success');
+  showMsg('aru9x-reg-msg','⏳ রেজিস্ট্রেশন হচ্ছে...','success');
 
   sbPost({ action:'register', secret:ARU9X_SECRET, ts:Date.now(), uid:uid, name:name, email:email.toLowerCase().trim(), password:pass, phone:phone, whatsapp:wa, district:dist, thana:thana, referrer:ref, birthday:"" })
     .then(function(r) {
-      if (r.result === 'success') { showMsg('aru9x-reg-msg','&#9989; র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন সফল! এখন লগইন কর&#2497;ন&#2404;','success'); setTimeout(function(){ aru9xSwitchTab('login'); }, 2000); }
-      else if (r.result === 'exists_email')     showMsg('aru9x-reg-msg','&#10060; এই Email আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else if (r.result === 'exists_phone')     showMsg('aru9x-reg-msg','&#10060; এই ম&#2507;ব&#2494;ইল নম&#2509;বর আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else if (r.result === 'exists_whatsapp')  showMsg('aru9x-reg-msg','&#10060; এই WhatsApp নম&#2509;বর আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else showMsg('aru9x-reg-msg','&#10060; ' + (r.msg || 'র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন ব&#2509;যর&#2509;থ হয&#2492;&#2503;ছ&#2503;&#2404;'),'error');
+      if (r.result === 'success') { showMsg('aru9x-reg-msg','✅ রেজিস্ট্রেশন সফল! এখন লগইন করুন।','success'); setTimeout(function(){ aru9xSwitchTab('login'); }, 2000); }
+      else if (r.result === 'exists_email')     showMsg('aru9x-reg-msg','❌ এই Email আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else if (r.result === 'exists_phone')     showMsg('aru9x-reg-msg','❌ এই মোবাইল নম্বর আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else if (r.result === 'exists_whatsapp')  showMsg('aru9x-reg-msg','❌ এই WhatsApp নম্বর আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else showMsg('aru9x-reg-msg','❌ ' + (r.msg || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।'),'error');
     })
-    .catch(function(err) { console.error(err); showMsg('aru9x-reg-msg','&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404;','error'); });
+    .catch(function(err) { console.error(err); showMsg('aru9x-reg-msg','⚠️ সংযোগ সমস্যা।','error'); });
 }
 
 // ===== REGISTER Step 2: Verify OTP =====
 function aru9xVerifyAndRegister() {
   var otp = document.getElementById('otp-code').value.trim();
-  if (!otp || otp.length !== 6) { showMsg('aru9x-otp-msg','&#9888;&#65039; ৬ স&#2434;খ&#2509;য&#2494;র OTP দ&#2495;ন','error'); return; }
-  if (!aru9xRegData) { showMsg('aru9x-otp-msg','&#9888;&#65039; Session শ&#2503;ষ&#2404; আব&#2494;র চ&#2503;ষ&#2509;ট&#2494; কর&#2497;ন&#2404;','error'); return; }
-  showMsg('aru9x-otp-msg','&#9203; OTP য&#2494;চ&#2494;ই কর&#2494; হচ&#2509;ছ&#2503;...','success');
+  if (!otp || otp.length !== 6) { showMsg('aru9x-otp-msg','⚠️ ৬ সংখ্যার OTP দিন','error'); return; }
+  if (!aru9xRegData) { showMsg('aru9x-otp-msg','⚠️ Session শেষ। আবার চেষ্টা করুন।','error'); return; }
+  showMsg('aru9x-otp-msg','⏳ OTP যাচাই করা হচ্ছে...','success');
 
   sbPost({ action:'verifyOTP', email:aru9xRegData.email, otp:otp, secret:ARU9X_SECRET, ts:Date.now() })
     .then(function(d) {
-      if (d.result !== 'success') { showMsg('aru9x-otp-msg','&#10060; ' + (d.msg || 'OTP ভ&#2497;ল ব&#2494; ম&#2503;য&#2492;&#2494;দ শ&#2503;ষ'),'error'); return Promise.reject('otp_failed'); }
-      showMsg('aru9x-otp-msg','&#9203; র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন হচ&#2509;ছ&#2503;...','success');
+      if (d.result !== 'success') { showMsg('aru9x-otp-msg','❌ ' + (d.msg || 'OTP ভুল বা মেয়াদ শেষ'),'error'); return Promise.reject('otp_failed'); }
+      showMsg('aru9x-otp-msg','⏳ রেজিস্ট্রেশন হচ্ছে...','success');
       var payload = Object.assign({}, aru9xRegData, { action:'register', secret:ARU9X_SECRET, ts:Date.now() });
       return sbPost(payload);
     })
     .then(function(r) {
       if (!r) return;
-      if (r.result === 'success') { showMsg('aru9x-otp-msg','&#9989; র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন সফল! এখন লগইন কর&#2497;ন&#2404;','success'); aru9xRegData = null; setTimeout(function(){ aru9xSwitchTab('login'); }, 2000); }
-      else if (r.result === 'exists_email')    showMsg('aru9x-otp-msg','&#10060; এই Email আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else if (r.result === 'exists_phone')    showMsg('aru9x-otp-msg','&#10060; এই ম&#2507;ব&#2494;ইল নম&#2509;বর আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else if (r.result === 'exists_whatsapp') showMsg('aru9x-otp-msg','&#10060; এই WhatsApp নম&#2509;বর আগ&#2503; থ&#2503;ক&#2503;ই ব&#2509;যবহ&#2499;ত হয&#2492;&#2503;ছ&#2503;&#2404;','error');
-      else showMsg('aru9x-otp-msg','&#10060; ' + (r.msg || 'র&#2503;জ&#2495;স&#2509;ট&#2509;র&#2503;শন ব&#2509;যর&#2509;থ হয&#2492;&#2503;ছ&#2503;&#2404;'),'error');
+      if (r.result === 'success') { showMsg('aru9x-otp-msg','✅ রেজিস্ট্রেশন সফল! এখন লগইন করুন।','success'); aru9xRegData = null; setTimeout(function(){ aru9xSwitchTab('login'); }, 2000); }
+      else if (r.result === 'exists_email')    showMsg('aru9x-otp-msg','❌ এই Email আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else if (r.result === 'exists_phone')    showMsg('aru9x-otp-msg','❌ এই মোবাইল নম্বর আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else if (r.result === 'exists_whatsapp') showMsg('aru9x-otp-msg','❌ এই WhatsApp নম্বর আগে থেকেই ব্যবহৃত হয়েছে।','error');
+      else showMsg('aru9x-otp-msg','❌ ' + (r.msg || 'রেজিস্ট্রেশন ব্যর্থ হয়েছে।'),'error');
     })
-    .catch(function(e) { if (e !== 'otp_failed') showMsg('aru9x-otp-msg','&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404; আব&#2494;র চ&#2503;ষ&#2509;ট&#2494; কর&#2497;ন&#2404;','error'); });
+    .catch(function(e) { if (e !== 'otp_failed') showMsg('aru9x-otp-msg','⚠️ সংযোগ সমস্যা। আবার চেষ্টা করুন।','error'); });
 }
 
 function aru9xForgotPass() {
-  var email = prompt('আপন&#2494;র Email দ&#2495;ন:');
+  var email = prompt('আপনার Email দিন:');
   if (!email || !email.trim()) return;
   sbPost({ action:'sendOTP', email:email.trim().toLowerCase(), secret:ARU9X_SECRET, ts:Date.now() })
-    .then(function(d) { aru9xToast(d.result === 'success' ? '📧 OTP প&#2494;ঠ&#2494;ন&#2507; হয&#2492;&#2503;ছ&#2503;&#2404;' : '&#10060; Email প&#2494;ওয&#2492;&#2494; য&#2494;য&#2492;ন&#2495;'); })
-    .catch(function() { aru9xToast('&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404;'); });
+    .then(function(d) { aru9xToast(d.result === 'success' ? '📧 OTP পাঠানো হয়েছে।' : '❌ Email পাওয়া যায়নি'); })
+    .catch(function() { aru9xToast('⚠️ সংযোগ সমস্যা।'); });
 }
 
 // ===== SIDEBAR =====
@@ -3316,19 +3265,19 @@ function aru9xUpdateVIPTheme(ordersCount, refersCount) {
   var progressBar = document.getElementById('aru9x-vip-fill');
   var progressEl  = document.getElementById('aru9x-vip-progress');
 
-  var level = 1, pct = 0, desc = "০/২ অর&#2509;ড&#2494;র";
-  if (ordersCount >= 20 || refersCount >= 20)       { level=5; pct=100; desc="সর&#2509;ব&#2507;চ&#2509;চ ল&#2503;ভ&#2503;ল!"; nextLvlEl.textContent="VIP 5 (Diamond)"; }
-  else if (ordersCount >= 10 || refersCount >= 10)  { level=4; pct=Math.min(100,((ordersCount-10)/10)*100); desc=ordersCount+"/20 অর&#2509;ড&#2494;র"; nextLvlEl.textContent="VIP 4 &#8594; VIP 5"; }
-  else if (ordersCount >= 5  || refersCount >= 5)   { level=3; pct=Math.min(100,((ordersCount-5)/5)*100);   desc=ordersCount+"/10 অর&#2509;ড&#2494;র"; nextLvlEl.textContent="VIP 3 &#8594; VIP 4"; }
-  else if (ordersCount >= 2  || refersCount >= 2)   { level=2; pct=Math.min(100,((ordersCount-2)/3)*100);   desc=ordersCount+"/5 অর&#2509;ড&#2494;র";  nextLvlEl.textContent="VIP 2 &#8594; VIP 3"; }
-  else { level=1; pct=Math.min(100,(ordersCount/2)*100); desc=ordersCount+"/2 অর&#2509;ড&#2494;র"; nextLvlEl.textContent="VIP 1 &#8594; VIP 2"; }
+  var level = 1, pct = 0, desc = "০/২ অর্ডার";
+  if (ordersCount >= 20 || refersCount >= 20)       { level=5; pct=100; desc="সর্বোচ্চ লেভেল!"; nextLvlEl.textContent="VIP 5 (Diamond)"; }
+  else if (ordersCount >= 10 || refersCount >= 10)  { level=4; pct=Math.min(100,((ordersCount-10)/10)*100); desc=ordersCount+"/20 অর্ডার"; nextLvlEl.textContent="VIP 4 → VIP 5"; }
+  else if (ordersCount >= 5  || refersCount >= 5)   { level=3; pct=Math.min(100,((ordersCount-5)/5)*100);   desc=ordersCount+"/10 অর্ডার"; nextLvlEl.textContent="VIP 3 → VIP 4"; }
+  else if (ordersCount >= 2  || refersCount >= 2)   { level=2; pct=Math.min(100,((ordersCount-2)/3)*100);   desc=ordersCount+"/5 অর্ডার";  nextLvlEl.textContent="VIP 2 → VIP 3"; }
+  else { level=1; pct=Math.min(100,(ordersCount/2)*100); desc=ordersCount+"/2 অর্ডার"; nextLvlEl.textContent="VIP 1 → VIP 2"; }
 
   wrap.className = "aru9x-avatar-wrap frame-vip-" + level;
   badgeText.textContent = "VIP " + level;
   progressEl.textContent = desc;
   progressBar.style.width = pct + "%";
   var stars = "";
-  for (var i=1; i<=5; i++) stars += i<=level ? "&#9733;" : "&#9734;";
+  for (var i=1; i<=5; i++) stars += i<=level ? "★" : "☆";
   starEl.textContent = stars;
 }
 
@@ -3338,7 +3287,7 @@ function aru9xLoadProfile() {
   document.getElementById('aru9x-user-photo').src  = aru9xUser.photo || 'https://cdn-icons-png.flaticon.com/512/149/149071.png';
   document.getElementById('aru9x-user-name').textContent  = aru9xUser.name || '';
   document.getElementById('aru9x-user-uid').textContent   = aru9xUser.uid  || '';
-  document.getElementById('aru9x-joined-date').textContent= 'য&#2507;গদ&#2494;ন: ' + (aru9xUser.joinedDate || '---');
+  document.getElementById('aru9x-joined-date').textContent= 'যোগদান: ' + (aru9xUser.joinedDate || '---');
   document.getElementById('aru9x-balance').textContent    = parseFloat(aru9xUser.balance || 0).toFixed(2);
   document.getElementById('set-name').value    = aru9xUser.name    || '';
   document.getElementById('set-phone').value   = aru9xUser.phone   || '';
@@ -3397,8 +3346,8 @@ function aru9xRefreshBalance() {
       aru9xUser.balance         = d.balance;
       aru9xUser.isVerified      = d.isVerified;
       aru9xUser.hasWithdrawPass = d.hasWithdrawPass;
-      window.ARU9X_BKASH_NUM    = "01327416157";
-      window.ARU9X_NAGAD_NUM    = "01327416157";
+      window.ARU9X_BKASH_NUM    = d.bkashNum || "01327416157";
+      window.ARU9X_NAGAD_NUM    = d.nagadNum || "01327416157";
       window.ARU9X_REG_MODE     = d.regMode     || "OTP";
       window.ARU9X_REFER_STATUS = d.referStatus || "YES";
       window.ARU9X_REFER_AMOUNT = d.referAmount || "10";
@@ -3412,16 +3361,16 @@ function aru9xRefreshBalance() {
       var oldWdGroup = document.getElementById('aru9x-old-withdraw-pass-group');
       if (d.hasWithdrawPass) { if (oldWdGroup) oldWdGroup.style.display='block'; window.aru9xHasWithdrawPass=true; }
       else { if (oldWdGroup) oldWdGroup.style.display='none'; window.aru9xHasWithdrawPass=false; }
-      aru9xToast('&#9989; ব&#2509;য&#2494;ল&#2503;ন&#2509;স আপড&#2503;ট হয&#2492;&#2503;ছ&#2503;!');
+      aru9xToast('✅ ব্যালেন্স আপডেট হয়েছে!');
     }
-  }).catch(function(){ btn.classList.remove('aru9x-spinning'); aru9xToast('&#9888;&#65039; স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404;'); });
+  }).catch(function(){ btn.classList.remove('aru9x-spinning'); aru9xToast('⚠️ সংযোগ সমস্যা।'); });
 }
 
 // ===== PHOTO UPLOAD =====
 function aru9xUploadPhoto(input) {
   if (!input.files || !input.files[0]) return;
   var file = input.files[0];
-  if (file.size > 2*1024*1024) { aru9xToast('&#9888;&#65039; ছব&#2495;র স&#2494;ইজ ২MB এর ব&#2503;শ&#2495; হব&#2503; ন&#2494;&#2404;'); return; }
+  if (file.size > 2*1024*1024) { aru9xToast('⚠️ ছবির সাইজ ২MB এর বেশি হবে না।'); return; }
   var loading = document.getElementById('aru9x-photo-loading');
   if (loading) loading.classList.add('active');
   var readerObj = new FileReader();
@@ -3438,12 +3387,12 @@ function aru9xUploadPhoto(input) {
           var url = result.data.url;
           sbPost({ action:'updateProfile', secret:ARU9X_SECRET, ts:Date.now(), email:aru9xUser.email, auth_pass:aru9xUser.pass, photo:url })
             .then(function(d) {
-              if (d.result === 'success') { aru9xUser.photo = url; localStorage.setItem('aru9x_user', JSON.stringify(aru9xUser)); document.getElementById('aru9x-user-photo').src = url; aru9xToast('&#9989; প&#2509;র&#2507;ফ&#2494;ইল ছব&#2495; আপড&#2503;ট হয&#2492;&#2503;ছ&#2503;!'); }
-              else aru9xToast('&#10060; প&#2509;র&#2507;ফ&#2494;ইল ছব&#2495; স&#2503;ভ কর&#2494; য&#2494;য&#2492;ন&#2495;&#2404;');
-            }).catch(function(){ aru9xToast('&#9888;&#65039; এপ&#2495;আই স&#2434;য&#2507;গ সমস&#2509;য&#2494;&#2404;'); });
-        } else aru9xToast('&#10060; ছব&#2495; আপল&#2507;ড ব&#2509;যর&#2509;থ&#2404;');
+              if (d.result === 'success') { aru9xUser.photo = url; localStorage.setItem('aru9x_user', JSON.stringify(aru9xUser)); document.getElementById('aru9x-user-photo').src = url; aru9xToast('✅ প্রোফাইল ছবি আপডেট হয়েছে!'); }
+              else aru9xToast('❌ প্রোফাইল ছবি সেভ করা যায়নি।');
+            }).catch(function(){ aru9xToast('⚠️ এপিআই সংযোগ সমস্যা।'); });
+        } else aru9xToast('❌ ছবি আপলোড ব্যর্থ।');
       })
-      .catch(function(){ if (loading) loading.classList.remove('active'); aru9xToast('&#10060; স&#2494;র&#2509;ভ&#2494;র সমস&#2509;য&#2494;!'); });
+      .catch(function(){ if (loading) loading.classList.remove('active'); aru9xToast('❌ সার্ভার সমস্যা!'); });
   };
   readerObj.readAsDataURL(file);
 }
@@ -3489,7 +3438,7 @@ function aru9xIsSameDate(dateStr, targetDateStr) {
 // ===== ORDERS =====
 function aru9xLoadOrders() {
   var el = document.getElementById('aru9x-orders-list');
-  el.innerHTML = '<div class="aru9x-empty"><span class="aru9x-loading"></script></div>';
+  el.innerHTML = '<div class="aru9x-empty"><span class="aru9x-loading"></span></div>';
   sbFetch('getOrders', { email:aru9xUser.email }).then(function(orders) {
     if (!Array.isArray(orders) || orders.length === 0) { el.innerHTML = '<div class="aru9x-empty">📦 কোনো অর্ডার নেই</div>'; return; }
     var filtered = orders.filter(function(o){ return !aru9xIsOlderThan28Days(o.date); });
@@ -3555,7 +3504,7 @@ function aru9xRenderHistoryList(list, bypass28) {
 
   var filtered = list;
   if (!bypass28) { filtered = list.filter(function(h){ return !aru9xIsOlderThan28Days(h.date); }); }
-  if (aru9xCurrentHistoryFilter !== 'All' &amp;&amp; !bypass28) {
+  if (aru9xCurrentHistoryFilter !== 'All' && !bypass28) {
     filtered = filtered.filter(function(h) {
       if (aru9xCurrentHistoryFilter === 'Withdraw') return h.type.includes('Withdraw');
       return h.type.includes(aru9xCurrentHistoryFilter);
@@ -3572,8 +3521,8 @@ function aru9xRenderHistoryList(list, bypass28) {
     if (h.type.includes('Withdraw')) {
       var wdStatus = h.status || 'Pending';
       // Match with live withdrawals data by amount
-      for (var i = 0; i &lt; aru9xGlobalWithdrawals.length; i++) {
-        if (Math.abs(parseFloat(aru9xGlobalWithdrawals[i].amount) - Math.abs(parseFloat(h.amt))) &lt; 0.01) {
+      for (var i = 0; i < aru9xGlobalWithdrawals.length; i++) {
+        if (Math.abs(parseFloat(aru9xGlobalWithdrawals[i].amount) - Math.abs(parseFloat(h.amt))) < 0.01) {
           wdStatus = aru9xGlobalWithdrawals[i].status || 'Pending'; break;
         }
       }
@@ -3608,12 +3557,13 @@ function aru9xTriggerSettingsUpdate() {
 
   if (!name || !phone || !wa || !dist || !thana || !bday) { aru9xToast('⚠️ সব ফিল্ড পূরণ করুন!'); return; }
   if (!/^01[3-9]\d{8}$/.test(phone)) { aru9xToast('❌ মোবাইল নম্বর ভুল (১১ ডিজিট)'); return; }
-  if (window.aru9xHasWithdrawPass &amp;&amp; wdPass !== "" &amp;&amp; oldWdPass === "") { aru9xToast('⚠️ পুরাতন উইথড্র পাসওয়ার্ড দিন!'); return; }
+  if (window.aru9xHasWithdrawPass && wdPass !== "" && oldWdPass === "") { aru9xToast('⚠️ পুরাতন উইথড্র পাসওয়ার্ড দিন!'); return; }
 
   aru9xTempSettingsPayload = { action:'updateProfile', secret:ARU9X_SECRET, ts:Date.now(), email:aru9xUser.email, auth_pass:aru9xUser.pass, name:name, phone:phone, whatsapp:wa, district:dist, thana:thana, birthday:bday };
-  if (newPass) { if (newPass.length &lt; 6) { aru9xToast('⚠️ পাসওয়ার্ড কমপক্ষে ৬ অক্ষর'); return; } aru9xTempSettingsPayload.password = newPass; }
-  if (wdPass)  { if (wdPass.length &lt; 4)  { aru9xToast('⚠️ উইথড্র পাসওয়ার্ড কমপক্ষে ৪ অক্ষর'); return; } aru9xTempSettingsPayload.withdraw_password = wdPass; if (window.aru9xHasWithdrawPass) aru9xTempSettingsPayload.old_withdraw_pass = oldWdPass; }
+  if (newPass) { if (newPass.length < 6) { aru9xToast('⚠️ পাসওয়ার্ড কমপক্ষে ৬ অক্ষর'); return; } aru9xTempSettingsPayload.password = newPass; }
+  if (wdPass)  { if (wdPass.length < 4)  { aru9xToast('⚠️ উইথড্র পাসওয়ার্ড কমপক্ষে ৪ অক্ষর'); return; } aru9xTempSettingsPayload.withdraw_password = wdPass; if (window.aru9xHasWithdrawPass) aru9xTempSettingsPayload.old_withdraw_pass = oldWdPass; }
 
+  aru9xVerifyAndUpdateProfile(); return;
   var btn = document.getElementById('aru9x-set-update-btn');
   btn.disabled = true; btn.textContent = "OTP পাঠানো হচ্ছে...";
   var otpPayload = { action:'sendOTP', email:aru9xUser.email, secret:ARU9X_SECRET, ts:Date.now() };
@@ -3631,8 +3581,6 @@ function aru9xTriggerSettingsUpdate() {
 }
 
 function aru9xVerifyAndUpdateProfile() {
-  var otp = document.getElementById('set-otp-code').value.trim();
-  if (!otp || otp.length !== 6) { aru9xToast('⚠️ ৬ সংখ্যার OTP দিন'); return; }
   if (!aru9xTempSettingsPayload) return;
   aru9xToast('⏳ OTP যাচাই করা হচ্ছে...');
 
@@ -3644,7 +3592,7 @@ function aru9xVerifyAndUpdateProfile() {
       aru9xUser.dist     = aru9xTempSettingsPayload.district;
       aru9xUser.thana    = aru9xTempSettingsPayload.thana;
       aru9xUser.birthday = aru9xTempSettingsPayload.birthday;
-      if (aru9xTempSettingsPayload.password) aru9xUser.pass = aru9xTempSettingsPayload.password;
+      if (r.token) aru9xUser.pass = r.token;
       localStorage.setItem('aru9x_user', JSON.stringify(aru9xUser));
       document.getElementById('aru9x-user-name').textContent = aru9xTempSettingsPayload.name;
       aru9xToast('✅ প্রোফাইল সফলভাবে আপডেট হয়েছে!');
@@ -3683,7 +3631,7 @@ function aru9xOpenDeposit() {
   aru9xCloseSidebar();
   aru9xRenderDepositPage();
   sbFetch('getSystemSettings', {}).then(function(d) {
-    if (d &amp;&amp; d.bkashNum) {
+    if (d && d.bkashNum) {
       window.ARU9X_BKASH_NUM = d.bkashNum; window.ARU9X_NAGAD_NUM = d.nagadNum;
       ARU9X_BKASH_NUM = d.bkashNum; ARU9X_NAGAD_NUM = d.nagadNum;
       aru9xApplyRegModeUI(); aru9xApplyReferStatusUI(); aru9xApplyReferAmountUI();
@@ -3738,7 +3686,7 @@ function aru9xPasteTrx() {
 
 function aru9xSubmitDeposit() {
   var trxid = document.getElementById('dep-trxid').value.trim();
-  if (!trxid || trxid.length &lt; 4) { aru9xToast('⚠️ সঠিক TrxID দিন'); return; }
+  if (!trxid || trxid.length < 4) { aru9xToast('⚠️ সঠিক TrxID দিন'); return; }
   if (!aru9xUser) { aru9xToast('⚠️ আগে লগইন করুন'); return; }
   var btn = document.getElementById('dep-submit-btn');
   if (btn) { btn.disabled=true; btn.textContent='⏳ প্রক্রিয়া চলছে...'; }
@@ -3746,6 +3694,7 @@ function aru9xSubmitDeposit() {
     .then(function(d) {
       if (btn) { btn.disabled=false; btn.textContent='✅ রিচার্জ করুন'; }
       if (d.result === 'success') { aru9xUser.balance = d.new_balance; localStorage.setItem('aru9x_user', JSON.stringify(aru9xUser)); aru9xToast('✅ রিচার্জ সফল! নতুন ব্যালেন্স: ৳' + d.new_balance); setTimeout(aru9xCloseSubpage, 1800); }
+      else if (d.result === 'pending') { aru9xToast('✅ ' + d.msg); setTimeout(aru9xCloseSubpage, 2500); }
       else if (d.result === 'used')    aru9xToast('⚠️ এই TrxID আগেই ব্যবহৃত হয়েছে।');
       else if (d.result === 'invalid') aru9xToast('❌ TrxID মিলেনি। সঠিক TrxID দিন।');
       else aru9xToast('❌ ' + (d.msg || 'সমস্যা হয়েছে।'));
@@ -3791,8 +3740,8 @@ function aru9xSubmitWithdraw() {
   if (!number) { aru9xToast('⚠️ মোবাইল নম্বর দিন'); return; }
   if (!amount) { aru9xToast('⚠️ পরিমাণ দিন'); return; }
   if (!pass)   { aru9xToast('⚠️ উইথড্র পাসওয়ার্ড দিন'); return; }
-  if (parseFloat(amount) &lt; 100) { aru9xToast('⚠️ সর্বনিম্ন ৳100 উইথড্র করুন'); return; }
-  if (parseFloat(amount) &gt; parseFloat(aru9xUser.balance || 0)) { aru9xToast('❌ ব্যালেন্স কম! বর্তমান: ৳' + parseFloat(aru9xUser.balance||0).toFixed(2)); return; }
+  if (parseFloat(amount) < 100) { aru9xToast('⚠️ সর্বনিম্ন ৳100 উইথড্র করুন'); return; }
+  if (parseFloat(amount) > parseFloat(aru9xUser.balance || 0)) { aru9xToast('❌ ব্যালেন্স কম! বর্তমান: ৳' + parseFloat(aru9xUser.balance||0).toFixed(2)); return; }
 
   var btn = document.getElementById('wd-submit-btn');
   if (btn) { btn.disabled=true; btn.textContent='⏳ পাঠানো হচ্ছে...'; }
@@ -3813,27 +3762,21 @@ function aru9xCloseSubpage() {
 }
 
 // ===== API HELPERS =====
-function sbFetch(action, params) {
-  var url = ARU9X_API + '?secret=' + encodeURIComponent(ARU9X_SECRET) + '&amp;action=' + encodeURIComponent(action) + '&amp;_cb=' + Date.now();
-  if (params) {
-    Object.keys(params).forEach(function(k) {
-      if (params[k] !== undefined &amp;&amp; params[k] !== null &amp;&amp; params[k] !== '') {
-        url += '&amp;' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
-      }
+function aru9xApi(payload) {
+  if (typeof aru9xUser !== 'undefined' && aru9xUser && aru9xUser.pass && !payload.login_pass) payload.login_pass = aru9xUser.pass;
+  return fetch('/api', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) })
+    .then(function(r){ if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(function(d){
+      if (d && d.error === 'auth' && aru9xUser) { aru9xUser = null; localStorage.removeItem('aru9x_user'); aru9xToast('⚠️ আবার লগইন করুন'); aru9xUpdateNavActive(); }
+      return d;
     });
-  }
-  return fetch(url, { method:'GET' }).then(function(r) { if (!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
 }
-
-function sbPost(payload) {
-  return fetch(ARU9X_API, { method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(payload), redirect:'follow' })
-    .then(function(r){ return r.text(); })
-    .then(function(text) {
-      try { var m = text.match(/\{[\s\S]*\}/); if (m) return JSON.parse(m[0]); return { result:'success' }; }
-      catch(e) { return { result:'success' }; }
-    })
-    .catch(function(err){ console.error('sbPost error:', err); throw err; });
+function sbFetch(action, params) {
+  var payload = { action: action };
+  if (params) Object.keys(params).forEach(function(k){ if (params[k] !== undefined && params[k] !== null && params[k] !== '') payload[k] = params[k]; });
+  return aru9xApi(payload);
 }
+function sbPost(payload) { return aru9xApi(payload); }
 
 // ===== TOAST =====
 function aru9xToast(msg) {
@@ -3886,6 +3829,7 @@ window.aru9xTogglePassView      = aru9xTogglePassView;
 window.aru9xToggleSection       = aru9xToggleSection;
 window.aru9xClickNavProjects    = aru9xClickNavProjects;
 window.aru9xFilterLabel         = aru9xFilterLabel;
+</script>
 </div>
 </div><div class="widget HTML position-relative mb-4" data-version="2" id="HTML7">
 <h2 class="widget-title position-relative fs-6 mb-3"><span>icon Colour</span></h2>
