@@ -26,8 +26,12 @@ CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, email T
 CREATE TABLE IF NOT EXISTS withdrawals(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, uid TEXT, amount REAL, method TEXT, number TEXT, status TEXT DEFAULT 'Pending', date TEXT);
 CREATE TABLE IF NOT EXISTS deposits(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT, uid TEXT, trxid TEXT UNIQUE, amount REAL DEFAULT 0, status TEXT DEFAULT 'Pending', date TEXT);
 CREATE TABLE IF NOT EXISTS logins(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT, email TEXT, ip TEXT, device TEXT, date TEXT);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT DEFAULT '', title TEXT, body TEXT, date TEXT);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 `);
+
+for (const q of ["ALTER TABLE products ADD COLUMN file TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN fname TEXT DEFAULT ''", "ALTER TABLE products ADD COLUMN descr TEXT DEFAULT ''", "ALTER TABLE orders ADD COLUMN product_id INTEGER DEFAULT 0"]) { try { db.exec(q); } catch {} }
+const FILES_DIR = path.join(DATA_DIR, "files"); fs.mkdirSync(FILES_DIR, { recursive: true });
 
 const DEFAULTS = { bkashNum: "01327416157", nagadNum: "01327416157", regMode: "NO OTP", referStatus: "YES", referAmount: "10" };
 const getSetting = (k) => { const r = db.prepare("SELECT v FROM settings WHERE k=?").get(k); return r ? r.v : DEFAULTS[k]; };
@@ -96,7 +100,7 @@ function api(p, ip) {
     case "getSystemSettings":
       return { bkashNum: getSetting("bkashNum"), nagadNum: getSetting("nagadNum"), regMode: getSetting("regMode"), referStatus: getSetting("referStatus"), referAmount: getSetting("referAmount") };
     case "getProducts":
-      return db.prepare("SELECT id,title,price FROM products ORDER BY id DESC").all();
+      return db.prepare("SELECT id,title,price,descr,created FROM products WHERE file<>'' OR url<>'' ORDER BY id DESC").all();
     case "sendOTP": case "verifyOTP":
       return { result: "error", msg: "OTP সিস্টেম বন্ধ আছে।" };
     case "register": {
@@ -141,6 +145,25 @@ function api(p, ip) {
       const count = db.prepare("SELECT COUNT(*) c FROM users WHERE referrer=?").get(u.uid).c;
       const inc = db.prepare("SELECT COALESCE(SUM(amt),0) s FROM history WHERE email=? AND type='Referral Bonus'").get(u.email).s;
       return { count, income: inc };
+    }
+    case "getMessages":
+      return db.prepare("SELECT id,title,body,date FROM messages WHERE uid='' OR uid=? ORDER BY id DESC LIMIT 50").all(u.uid);
+    case "buyProduct": {
+      const pr = db.prepare("SELECT * FROM products WHERE id=?").get(parseInt(p.product_id, 10) || 0);
+      if (!pr || (!pr.file && !pr.url)) return { result: "error", msg: "ফাইল পাওয়া যায়নি।" };
+      const have = db.prepare("SELECT * FROM orders WHERE email=? AND product_id=?").get(u.email, pr.id);
+      if (have) return { result: "success", url: have.url, pid: have.pid, again: true };
+      if (pr.price > 0) {
+        const r = db.prepare("UPDATE users SET balance=balance-? WHERE uid=? AND balance>=?").run(pr.price, u.uid, pr.price);
+        if (!r.changes) return { result: "low_balance", msg: "ব্যালেন্স কম। আগে রিচার্জ করুন।" };
+      }
+      const pid = "P" + pr.id + "-" + crypto.randomInt(1000, 9999);
+      const ins = db.prepare("INSERT INTO orders(pid,email,status,trxid,url,date,product_id) VALUES(?,?,?,?,?,?,?)").run(pid, u.email, "Complete", "WALLET", "", now(), pr.id);
+      const url = pr.file ? "/download/" + sign({ o: Number(ins.lastInsertRowid), e: Date.now() + 10 * 365 * 864e5 }) : pr.url;
+      db.prepare("UPDATE orders SET url=? WHERE id=?").run(url, ins.lastInsertRowid);
+      if (pr.price > 0) addHistory(u.email, "Purchase", -pr.price, pr.title, "");
+      payReferral(u);
+      return { result: "success", url, pid, new_balance: db.prepare("SELECT balance FROM users WHERE uid=?").get(u.uid).balance };
     }
     case "addBalance": {
       const trx = String(p.trxid || "").trim().toUpperCase();
@@ -261,14 +284,18 @@ function admin(route, p, ip) {
       }
       return [200, { ok: true }];
     }
-    case "products": return [200, db.prepare("SELECT * FROM products ORDER BY id DESC").all()];
+    case "products": return [200, db.prepare("SELECT id,title,price,url,fname,descr,created FROM products ORDER BY id DESC").all()];
     case "productSave": {
       if (!p.title) return [400, { error: "title" }];
-      if (p.id) db.prepare("UPDATE products SET title=?,price=?,url=? WHERE id=?").run(p.title, num(p.price) || 0, p.url || "", p.id);
-      else db.prepare("INSERT INTO products(title,price,url,created) VALUES(?,?,?,?)").run(p.title, num(p.price) || 0, p.url || "", now());
+      if (p.id) db.prepare("UPDATE products SET title=?,price=?,url=?,descr=? WHERE id=?").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", p.id);
+      else db.prepare("INSERT INTO products(title,price,url,descr,created) VALUES(?,?,?,?,?)").run(p.title, num(p.price) || 0, p.url || "", p.descr || "", now());
       return [200, { ok: true }];
     }
-    case "productDelete": db.prepare("DELETE FROM products WHERE id=?").run(p.id); return [200, { ok: true }];
+    case "productDelete": {
+      const pr = db.prepare("SELECT file FROM products WHERE id=?").get(p.id);
+      if (pr && pr.file) fs.rm(path.join(FILES_DIR, path.basename(pr.file)), () => {});
+      db.prepare("DELETE FROM products WHERE id=?").run(p.id); return [200, { ok: true }];
+    }
     case "orders": return [200, db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 300").all()];
     case "orderSave": {
       const email = String(p.email || "").toLowerCase().trim();
@@ -278,6 +305,15 @@ function admin(route, p, ip) {
       return [200, { ok: true }];
     }
     case "orderDelete": db.prepare("DELETE FROM orders WHERE id=?").run(p.id); return [200, { ok: true }];
+    case "messages": return [200, db.prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 100").all()];
+    case "messageSend": {
+      const title = String(p.title || "").trim().slice(0, 120), body = String(p.body || "").trim().slice(0, 2000), uid = String(p.uid || "").trim();
+      if (!title || !body) return [400, { error: "শিরোনাম ও মেসেজ লিখুন" }];
+      if (uid && !db.prepare("SELECT 1 FROM users WHERE uid=?").get(uid)) return [400, { error: "এই UID-এর ইউজার নেই" }];
+      db.prepare("INSERT INTO messages(uid,title,body,date) VALUES(?,?,?,?)").run(uid, title, body, now());
+      return [200, { ok: true }];
+    }
+    case "messageDelete": db.prepare("DELETE FROM messages WHERE id=?").run(p.id); return [200, { ok: true }];
     case "logins": return [200, db.prepare("SELECT * FROM logins ORDER BY id DESC LIMIT 200").all()];
     case "getSettings": return [200, Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, getSetting(k)]))];
     case "saveSettings":
@@ -302,6 +338,33 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x"); const ip = clientIp(req);
   try {
     if (url.pathname === "/health") return send(res, 200, { ok: true });
+    if (url.pathname === "/admin/upload" && req.method === "POST") {
+      if (!adminAuthed(req)) return send(res, 401, { error: "unauthorized" });
+      const title = (url.searchParams.get("title") || "").trim().slice(0, 150), price = num(url.searchParams.get("price")) || 0;
+      const descr = (url.searchParams.get("descr") || "").slice(0, 500);
+      const fname = path.basename(decodeURIComponent(req.headers["x-filename"] || "file.xml")).replace(/[^\w.\- ]/g, "_").slice(0, 100);
+      if (!title) return send(res, 400, { error: "title দিন" });
+      const stored = crypto.randomBytes(12).toString("hex") + "-" + fname;
+      const out = fs.createWriteStream(path.join(FILES_DIR, stored)); let size = 0, bad = false;
+      req.on("data", (c) => { size += c.length; if (size > 50e6 && !bad) { bad = true; out.destroy(); req.destroy(); } });
+      req.pipe(out);
+      out.on("finish", () => {
+        if (bad || !size) { fs.rm(path.join(FILES_DIR, stored), () => {}); return send(res, 400, { error: "ফাইল খালি বা ৫০MB-এর বেশি" }); }
+        db.prepare("INSERT INTO products(title,price,url,descr,file,fname,created) VALUES(?,?,?,?,?,?,?)").run(title, price, "", descr, stored, fname, now());
+        send(res, 200, { ok: true });
+      });
+      out.on("error", () => send(res, 500, { error: "save failed" }));
+      return;
+    }
+    if (url.pathname.startsWith("/download/")) {
+      const t = unsign(decodeURIComponent(url.pathname.slice(10)));
+      const o = t && db.prepare("SELECT product_id FROM orders WHERE id=?").get(t.o);
+      const pr = o && db.prepare("SELECT file,fname FROM products WHERE id=?").get(o.product_id);
+      const fp = pr && pr.file && path.join(FILES_DIR, path.basename(pr.file));
+      if (!fp || !fs.existsSync(fp)) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="' + pr.fname.replace(/"/g, "") + '"', "Cache-Control": "private, no-store" });
+      return fs.createReadStream(fp).pipe(res);
+    }
     if (url.pathname === "/api" && req.method === "POST") return send(res, 200, api(await readBody(req), ip));
     if (url.pathname.startsWith("/admin/api/") && req.method === "POST") {
       const route = url.pathname.slice("/admin/api/".length);

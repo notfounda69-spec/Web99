@@ -846,6 +846,7 @@ function seraeditClearSearch() {
 <div class="widget-content text-break"><!-- ===== Aru XML Hub Ultra-Luxury Shape-Morphing Filter Start ===== -->
 <link rel="stylesheet" href="css/all.min.css">
 
+<div id="aru9x-store" style="margin:12px 0"></div>
 <div id="seraedit-cat-filter-section" class="seraedit-ultra-wrapper">
 
     <!-- ৫-প&#2503;জ ব&#2495;শ&#2495;ষ&#2509;ট ট&#2494;চ স&#2509;ল&#2494;ইড&#2494;র কন&#2509;ট&#2503;ইন&#2494;র (ক&#2507;ন&#2507; ভ&#2494;র&#2509;ট&#2495;ক&#2494;ল কম&#2509;পন ব&#2494; নড়&#2494;চড়&#2494; ছ&#2494;ড়&#2494;ই মস&#2499;ণভ&#2494;ব&#2503; স&#2509;ল&#2494;ইড হব&#2503;) -->
@@ -3131,7 +3132,7 @@ function aru9xDoLogin() {
       aru9xUser = d; aru9xUser.pass = d.token; delete aru9xUser.token;
       localStorage.setItem('aru9x_user', JSON.stringify(d));
       sbPost({ action:'loginLog', secret:ARU9X_SECRET, uid:d.uid, email:d.email, ip:aru9xUserIP, device:aru9xGetFriendlyDevice(), ts:Date.now() }).catch(function(){});
-      aru9xCloseAuth();
+      aru9xCloseAuth(); setTimeout(function(){ if (window.aru9xPoll) window.aru9xPoll(); }, 800);
       aru9xToast('✅ লগইন সফল হয়েছে!');
       setTimeout(function() { aru9xOpenSidebar(); }, 400);
     })
@@ -4193,4 +4194,63 @@ _WidgetManager._RegisterWidget('_HTMLView', new _WidgetInfo('HTML23', 'copyright
 _WidgetManager._RegisterWidget('_HTMLView', new _WidgetInfo('HTML24', 'jet-options', document.getElementById('HTML24'), {}, 'displayModeFull'));
 </script>
 
+
+<style>
+#aru9x-store h3{margin:0 0 10px;font-size:17px}
+.aru9x-sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.aru9x-sc{border:1px solid rgba(128,128,128,.25);border-radius:12px;padding:12px;background:rgba(128,128,128,.07);display:flex;flex-direction:column;gap:6px}
+.aru9x-sc b{font-size:14px}.aru9x-sc small{opacity:.7}
+.aru9x-sc button{margin-top:auto;border:0;border-radius:8px;padding:8px;background:#ff4b4b;color:#fff;font-weight:700;cursor:pointer}
+#aru9x-bell{position:fixed;left:12px;bottom:84px;z-index:9998;width:44px;height:44px;border-radius:50%;border:0;background:#3b5bdb;color:#fff;font-size:20px;cursor:pointer;display:none;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#aru9x-bell i{position:absolute;top:-4px;right:-4px;background:#e03131;border-radius:99px;font:700 11px sans-serif;padding:2px 6px;font-style:normal}
+#aru9x-msgbox{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:99999;display:none;align-items:center;justify-content:center;padding:16px}
+#aru9x-msgbox>div{background:#fff;color:#111;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow:auto;padding:16px}
+#aru9x-msgbox .m{border-bottom:1px solid #eee;padding:8px 0}#aru9x-msgbox .m small{color:#777}
+</style>
+<button id="aru9x-bell" onclick="aru9xShowMsgs()">&#128276;<i id="aru9x-bell-n" style="display:none"></i></button>
+<div id="aru9x-msgbox" onclick="if(event.target===this)this.style.display='none'"><div><div id="aru9x-msglist"></div><button onclick="document.getElementById('aru9x-msgbox').style.display='none';" style="margin-top:10px;width:100%;padding:9px;border:0;border-radius:8px;background:#3b5bdb;color:#fff">বন্ধ করুন</button></div></div>
+<script>
+(function(){
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  var msgs=[];
+  function loadStore(){
+    var el=document.getElementById('aru9x-store'); if(!el) return;
+    fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'getProducts'})}).then(function(r){return r.json()}).then(function(list){
+      if(!Array.isArray(list)||!list.length){el.innerHTML='';return}
+      el.innerHTML='<h3>&#128193; নতুন XML ফাইল</h3><div class="aru9x-sg">'+list.map(function(p){
+        return '<div class="aru9x-sc"><b>'+esc(p.title)+'</b>'+(p.descr?'<small>'+esc(p.descr)+'</small>':'')+'<span>'+(p.price>0?'&#2547;'+esc(p.price):'ফ্রি')+'</span><button onclick="aru9xBuy('+p.id+','+p.price+')">'+(p.price>0?'কিনুন':'ডাউনলোড')+'</button></div>';
+      }).join('')+'</div>';
+    }).catch(function(){});
+  }
+  window.aru9xBuy=function(id,price){
+    if(!aru9xUser){aru9xToast('&#9888;&#65039; আগে লগইন করুন');aru9xOpenAccount();return}
+    if(price>0&&!confirm('৳'+price+' ব্যালেন্স থেকে কাটা হবে। নিশ্চিত?'))return;
+    sbPost({action:'buyProduct',product_id:id}).then(function(d){
+      if(d.result==='success'){ if(d.new_balance!==undefined){aru9xUser.balance=d.new_balance;localStorage.setItem('aru9x_user',JSON.stringify(aru9xUser));} aru9xToast('✅ সফল! ডাউনলোড শুরু হচ্ছে। Project ID: '+d.pid); window.location.href=d.url; }
+      else if(d.result==='low_balance'){aru9xToast('❌ ব্যালেন্স কম। আগে রিচার্জ করুন।');}
+      else aru9xToast('❌ '+(d.msg||'সমস্যা হয়েছে'));
+    }).catch(function(){aru9xToast('⚠️ সংযোগ সমস্যা')});
+  };
+  function seen(){return parseInt(localStorage.getItem('aru9x_seen_msg')||'0',10)}
+  window.aru9xShowMsgs=function(){
+    var box=document.getElementById('aru9x-msgbox');
+    document.getElementById('aru9x-msglist').innerHTML=msgs.length?msgs.map(function(m){return '<div class="m"><b>'+esc(m.title)+'</b><div>'+esc(m.body).replace(/\n/g,'<br>')+'</div><small>'+esc(m.date)+'</small></div>'}).join(''):'<div class="m">কোনো মেসেজ নেই</div>';
+    box.style.display='flex';
+    if(msgs.length){localStorage.setItem('aru9x_seen_msg',msgs[0].id);}
+    document.getElementById('aru9x-bell-n').style.display='none';
+  };
+  function pollMsgs(){
+    var bell=document.getElementById('aru9x-bell');
+    if(typeof aru9xUser==='undefined'||!aru9xUser){bell.style.display='none';return}
+    bell.style.display='block';
+    sbFetch('getMessages',{}).then(function(list){
+      if(!Array.isArray(list))return; var first=msgs.length===0&&!window.__aru9xMsgShown; msgs=list;
+      var unseen=list.filter(function(m){return m.id>seen()}).length, n=document.getElementById('aru9x-bell-n');
+      if(unseen){n.textContent=unseen;n.style.display='inline';if(first){window.__aru9xMsgShown=true;aru9xShowMsgs();}}
+    }).catch(function(){});
+  }
+  window.aru9xPoll=pollMsgs; loadStore(); setTimeout(pollMsgs,1500); setInterval(pollMsgs,45000);
+  document.addEventListener('click',function(){setTimeout(pollMsgs,2500)},{once:true});
+})();
+</script>
 </body></html>
