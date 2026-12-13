@@ -385,7 +385,7 @@ http.createServer(async (req, res) => {
     const rel = url.pathname === "/" ? "index.html" : url.pathname === "/admin" ? "admin.html" : decodeURIComponent(url.pathname.slice(1));
     const file = path.join(ROOT, rel);
     const ok = (STATIC.has(rel) || /^(css|js|img)\//.test(rel)) && file.startsWith(ROOT + path.sep);
-    if (!ok && req.method === "GET" && !path.extname(url.pathname) && !/^\/(api|admin|download)\b/.test(url.pathname)) { res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" }); return fs.createReadStream(path.join(ROOT, "index.html")).pipe(res); }
+    if (!ok && req.method === "GET" && !/^\/(api|admin|download|css|js|img)\b/.test(url.pathname)) { res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" }); return fs.createReadStream(path.join(ROOT, "index.html")).pipe(res); }
     if (!ok || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": STATIC.has(rel) ? "no-cache" : "public, max-age=3600" });
     fs.createReadStream(file).pipe(res);

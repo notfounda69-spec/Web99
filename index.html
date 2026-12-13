@@ -3052,7 +3052,16 @@ function aru9xUpdateNavActive() {
   if (aru9xUser && btn) btn.querySelector('span').textContent = 'Account';
 }
 
-function aru9xFilterLabel(label) { window.location.href = ARU9X_BLOG_URL + '/search/label/' + encodeURIComponent(label); }
+function aru9xFilterLabel(label) {
+  var el = document.getElementById('aru9x-store') || document.getElementById('aru9x-cat-filter-section');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else window.location.href = '/';
+}
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a[href]');
+  if (!a) return;
+  var h = a.getAttribute('href') || '';
+  if (/^\/(search|p\/|20\d\d\/)/.test(h)) { e.preventDefault(); aru9xFilterLabel(); }
+}, true);
 
 function aru9xClickNavProjects() {
   var total  = parseInt(localStorage.getItem('aru9x_total_products') || '0');
