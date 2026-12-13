@@ -236,7 +236,7 @@ function admin(route, p, ip) {
       return [200, {
         users: c("SELECT COUNT(*) c FROM users"), balance: db.prepare("SELECT COALESCE(SUM(balance),0) s FROM users").get().s,
         pendingDeposits: c("SELECT COUNT(*) c FROM deposits WHERE status='Pending'"), pendingWithdrawals: c("SELECT COUNT(*) c FROM withdrawals WHERE status='Pending'"),
-        orders: c("SELECT COUNT(*) c FROM orders"), products: c("SELECT COUNT(*) c FROM products"),
+        orders: c("SELECT COUNT(*) c FROM orders"), messages: c("SELECT COUNT(*) c FROM messages"), products: c("SELECT COUNT(*) c FROM products"),
       }];
     }
     case "users": {
@@ -244,8 +244,9 @@ function admin(route, p, ip) {
       return [200, db.prepare("SELECT uid,email,name,phone,wa,balance,verified,banned,joined FROM users WHERE email LIKE ? OR name LIKE ? OR phone LIKE ? OR uid LIKE ? ORDER BY joined DESC LIMIT 200").all(q, q, q, q)];
     }
     case "userAction": {
-      const u = db.prepare("SELECT * FROM users WHERE uid=?").get(String(p.uid || ""));
-      if (!u) return [404, { error: "user not found" }];
+      const key = String(p.uid || "").trim();
+      const u = db.prepare("SELECT * FROM users WHERE uid=? OR lower(email)=lower(?)").get(key, key);
+      if (!u) return [404, { error: "ইউজার পাওয়া যায়নি (UID বা Email ঠিক দিন)" }];
       if (p.op === "ban") db.prepare("UPDATE users SET banned=? WHERE uid=?").run(p.value ? 1 : 0, u.uid);
       else if (p.op === "verify") db.prepare("UPDATE users SET verified=? WHERE uid=?").run(p.value ? "Yes" : "No", u.uid);
       else if (p.op === "balance") {
@@ -374,6 +375,7 @@ http.createServer(async (req, res) => {
     const rel = url.pathname === "/" ? "index.html" : url.pathname === "/admin" ? "admin.html" : decodeURIComponent(url.pathname.slice(1));
     const file = path.join(ROOT, rel);
     const ok = (STATIC.has(rel) || /^(css|js|img)\//.test(rel)) && file.startsWith(ROOT + path.sep);
+    if (!ok && req.method === "GET" && !path.extname(url.pathname) && !/^\/(api|admin|download)\b/.test(url.pathname)) { res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" }); return fs.createReadStream(path.join(ROOT, "index.html")).pipe(res); }
     if (!ok || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, { "Content-Type": "text/plain" }); return res.end("Not found"); }
     res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": STATIC.has(rel) ? "no-cache" : "public, max-age=3600" });
     fs.createReadStream(file).pipe(res);
