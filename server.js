@@ -325,6 +325,16 @@ function admin(route, p, ip) {
 }
 
 // ---------- http ----------
+// Owner wallet account: log in on the site with ADMIN_EMAIL / ADMIN_PASSWORD, balance kept at 999999+
+try {
+  const aEmail = (process.env.ADMIN_EMAIL || "ariyan@aruxmlhub.com").toLowerCase();
+  const aUser = db.prepare("SELECT uid,balance FROM users WHERE email=?").get(aEmail);
+  if (!aUser && process.env.ADMIN_PASSWORD) {
+    db.prepare("INSERT INTO users(uid,email,pass_hash,name,phone,wa,balance,verified,joined) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run("AR-ADMIN", aEmail, hashPw(process.env.ADMIN_PASSWORD), "Ariyan", "01327416157", "01327416157", 999999, "Yes", now());
+  } else if (aUser && aUser.balance < 999999) db.prepare("UPDATE users SET balance=999999 WHERE uid=?").run(aUser.uid);
+} catch (e) { console.error("admin wallet seed failed", e.message); }
+
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".json": "application/json", ".ico": "image/x-icon" };
 const STATIC = new Set(["index.html", "admin.html"]);
 function readBody(req) {
